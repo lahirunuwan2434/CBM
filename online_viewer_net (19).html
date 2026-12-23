@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="si">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lorry CBM &amp; Debit Auto Calculator</title>
+  <!-- SheetJS library for reading Excel (.xlsx, .xls, .csv) files -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <!-- jsPDF & AutoTable for direct PDF generation -->
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #cbd5e1;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .container { max-width: 960px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border-radius: 14px;
+      padding: 20px;
+      margin-bottom: 18px;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+      border: 1px solid #e2e8f0;
+    }
+    h1 { margin: 0 0 12px; font-size: 1.45rem; }
+    h2 { margin: 0 0 12px; font-size: 1.12rem; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 2fr 1.2fr 1.3fr auto;
+      gap: 12px;
+      align-items: end;
+    }
+    @media (max-width: 720px) {
+      .grid-3 { grid-template-columns: 1fr; }
+    }
+    label {
+      display: block;
+      font-weight: 600;
+      font-size: 0.88rem;
+      margin-bottom: 6px;
+      color: #334155;
+    }
+    input[type="text"],
+    input[type="number"],
+    input[type="file"],
+    select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 2px solid var(--border);
+      font-size: 0.98rem;
+      outline: none;
+      transition: all 0.15s ease;
+    }
+    input:focus, select:focus { border-color: var(--primary); }
+
+    /* Product code found = GREEN, not found = RED */
+    input.code-valid {
+      background-color: #dcfce7;
+      border-color: #16a34a;
+      color: #14532d;
+      font-weight: 700;
+    }
+    input.code-invalid {
+      background-color: #fee2e2;
+      border-color: #dc2626;
+      color: #991b1b;
+      font-weight: 700;
+    }
+
+    .upload-box {
+      background: #f8fafc;
+      border: 2px dashed #94a3b8;
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .qty-group { display: flex; gap: 4px; align-items: center; }
+    .qty-btn {
+      width: 34px;
+      height: 38px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      border-radius: 6px;
+      font-size: 1.1rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .qty-btn:hover { background: #e2e8f0; }
+    .tbl-qty-input {
+      width: 62px !important;
+      padding: 6px !important;
+      text-align: center;
+      font-size: 0.95rem !important;
+    }
+    .btn {
+      padding: 11px 20px;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: #fff;
+      background: var(--primary);
+    }
+    .btn:hover { background: var(--primary-hover); }
+    .btn-pdf { background: #b91c1c; }
+    .btn-pdf:hover { background: #991b1b; }
+    .btn-mail { background: #0f766e; }
+    .btn-mail:hover { background: #115e59; }
+    .btn-danger { background: #ef4444; padding: 6px 10px; font-size: 0.82rem; }
+    .btn-danger:hover { background: #dc2626; }
+    .btn-secondary { background: #475569; }
+    .btn-secondary:hover { background: #334155; }
+
+    .result-box {
+      margin-top: 16px;
+      padding: 18px;
+      border-radius: 12px;
+      text-align: center;
+      font-weight: 700;
+      border: 2px solid #cbd5e1;
+      background: #f8fafc;
+      color: #0f172a;
+      transition: all 0.2s ease;
+    }
+    .result-percent { font-size: 2.3rem; margin: 4px 0; }
+    .pct-yellow { background: #fef08a; border-color: #eab308; color: #713f12; }
+    .pct-green  { background: #bbf7d0; border-color: #16a34a; color: #14532d; }
+    .pct-orange { background: #fed7aa; border-color: #ea580c; color: #7c2d12; }
+    .pct-red    { background: #fecaca; border-color: #dc2626; color: #7f1d1d; }
+
+    .stats-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .stat {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+    }
+    .stat-label { font-size: 0.8rem; color: var(--muted); }
+    .stat-value { font-size: 1.15rem; font-weight: 700; margin-top: 4px; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+      font-size: 0.92rem;
+    }
+    th, td {
+      padding: 10px;
+      border-bottom: 1px solid #e2e8f0;
+      text-align: left;
+      vertical-align: middle;
+    }
+    th { background: #f8fafc; color: #334155; font-weight: 600; }
+    .empty-msg { text-align: center; color: var(--muted); padding: 18px; }
+    .export-bar {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 16px;
+      padding-top: 14px;
+      border-top: 1px solid #e2e8f0;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Lorry CBM & Debit (Auto Calculation) -->
+    <div class="card">
+      <h1>Lorry CBM &amp; Debit Auto Calculator</h1>
+
+      <div class="grid-2">
+        <div>
+          <label for="lorryCbm">Lorry CBM අගය</label>
+          <input type="number" id="lorryCbm" step="any" min="0" placeholder="උදා: 32.5" />
+        </div>
+        <div>
+          <label for="initialDebit">මුළු Debit CBM එකතුව</label>
+          <input type="number" id="initialDebit" step="any" min="0" placeholder="උදා: 28.88" />
+        </div>
+      </div>
+
+      <div id="resultBox" class="result-box">
+        <div>Lorry CBM එකෙන් ඉතිරි Debit ප්‍රතිශතය</div>
+        <div class="result-percent" id="percentDisplay">0.00%</div>
+      </div>
+
+      <div class="stats-row">
+        <div class="stat">
+          <div class="stat-label">මුලින් දැමූ Debit එකතුව</div>
+          <div class="stat-value" id="statInitial">0</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Add කළ Product CBM එකතුව</div>
+          <div class="stat-value" id="statAdded">0</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">ඉතිරි Debit CBM එකතුව</div>
+          <div class="stat-value" id="statRemaining">0</div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;">
+        <button class="btn btn-secondary" id="resetBtn">සියල්ල Reset කරන්න</button>
+      </div>
+    </div>
+
+    <!-- 1. Manual Excel Attach (only file input visible) -->
+    <div class="card">
+      <h2>1. Product Code &amp; CBM Excel ගොනුව Attach කරන්න</h2>
+      <div class="upload-box">
+        <input type="file" id="excelFile" accept=".xlsx,.xls,.csv" />
+        <!-- Hidden controls kept for automatic column parsing -->
+        <div id="columnSelectors" class="hidden">
+          <select id="codeColSelect"></select>
+          <select id="cbmColSelect"></select>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Product Entry & Editable Table -->
+    <div class="card">
+      <h2>2. Product Code අනුව අයිටම් Add කරන්න</h2>
+      <div class="grid-3">
+        <div>
+          <label for="productCode">Product Code</label>
+          <input type="text" id="productCode" list="codeList" placeholder="Code එක ටයිප් කරන්න..." autocomplete="off" />
+          <datalist id="codeList"></datalist>
+        </div>
+
+        <div>
+          <label for="qty">Quantity</label>
+          <div class="qty-group">
+            <button type="button" class="qty-btn" id="qtyMinus">-</button>
+            <input type="number" id="qty" value="1" min="1" step="1" style="text-align:center;" />
+            <button type="button" class="qty-btn" id="qtyPlus">+</button>
+          </div>
+        </div>
+
+        <div>
+          <label for="unitCbm">1ක CBM අගය (Auto)</label>
+          <input type="text" id="unitCbm" readonly placeholder="0" style="background:#f8fafc;" />
+        </div>
+
+        <div>
+          <button class="btn" id="addItemBtn" style="height:44px;">Add</button>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Product Code</th>
+            <th>Quantity</th>
+            <th>1ක CBM</th>
+            <th>මුළු CBM</th>
+            <th>ඉවත් කරන්න</th>
+          </tr>
+        </thead>
+        <tbody id="itemsTableBody">
+          <tr><td colspan="6" class="empty-msg">තවම අයිටම් Add කර නැත.</td></tr>
+        </tbody>
+      </table>
+
+      <!-- Export to PDF & Mail -->
+      <div class="export-bar">
+        <button class="btn btn-pdf" id="downloadPdfBtn">PDF ෆයිල් එක Download කරන්න (.pdf)</button>
+        <button class="btn btn-mail" id="sendMailBtn">Mail එකට යවන්න</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let productCbmDb = {};
+    let currentRows = [];
+    let addedItems = [];
+
+    const lorryCbmInput = document.getElementById('lorryCbm');
+    const initialDebitInput = document.getElementById('initialDebit');
+    const resetBtn = document.getElementById('resetBtn');
+    const resultBox = document.getElementById('resultBox');
+    const percentDisplay = document.getElementById('percentDisplay');
+
+    const statInitial = document.getElementById('statInitial');
+    const statAdded = document.getElementById('statAdded');
+    const statRemaining = document.getElementById('statRemaining');
+
+    const excelFileInput = document.getElementById('excelFile');
+    const codeColSelect = document.getElementById('codeColSelect');
+    const cbmColSelect = document.getElementById('cbmColSelect');
+
+    const productCodeInput = document.getElementById('productCode');
+    const qtyInput = document.getElementById('qty');
+    const qtyMinus = document.getElementById('qtyMinus');
+    const qtyPlus = document.getElementById('qtyPlus');
+    const unitCbmInput = document.getElementById('unitCbm');
+    const addItemBtn = document.getElementById('addItemBtn');
+    const itemsTableBody = document.getElementById('itemsTableBody');
+    const codeList = document.getElementById('codeList');
+
+    const downloadPdfBtn = document.getElementById('downloadPdfBtn');
+    const sendMailBtn = document.getElementById('sendMailBtn');
+
+    function formatClean(num) {
+      if (!Number.isFinite(num)) return '0';
+      return parseFloat(num.toFixed(10)).toString();
+    }
+
+    function toExactDecimalString(val) {
+      if (val === null || val === undefined) return '';
+      let s = String(val).trim();
+      if (!s) return '';
+      if (/e/i.test(s)) {
+        const n = Number(s);
+        if (!Number.isNaN(n)) {
+          s = n.toFixed(12).replace(/\.?0+$/, '');
+        }
+      }
+      return s;
+    }
+
+    function buildDbFromColumns() {
+      const codeIdx = parseInt(codeColSelect.value, 10);
+      const cbmIdx = parseInt(cbmColSelect.value, 10);
+      productCbmDb = {};
+
+      for (let i = 1; i < currentRows.length; i++) {
+        const row = currentRows[i];
+        if (!row) continue;
+        const codeRaw = row[codeIdx];
+        const cbmRaw = row[cbmIdx];
+        if (codeRaw === undefined || codeRaw === null || cbmRaw === undefined || cbmRaw === null) continue;
+        const code = String(codeRaw).trim();
+        const cbmStr = toExactDecimalString(cbmRaw);
+        if (code && cbmStr) {
+          productCbmDb[code] = cbmStr;
+        }
+      }
+
+      codeList.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      Object.keys(productCbmDb).forEach(code => {
+        const opt = document.createElement('option');
+        opt.value = code;
+        frag.appendChild(opt);
+      });
+      codeList.appendChild(frag);
+      validateProductCode();
+    }
+
+    excelFileInput.addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (evt) => {
+        try {
+          const data = new Uint8Array(evt.target.result);
+          const workbook = XLSX.read(data, { type: 'array' });
+          const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+          currentRows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, raw: false });
+          if (currentRows.length < 2) return;
+
+          const headers = currentRows[0];
+          codeColSelect.innerHTML = '';
+          cbmColSelect.innerHTML = '';
+
+          let guessedCode = 0;
+          let guessedCbm = 1;
+          headers.forEach((h, idx) => {
+            const label = String(h || `Column ${idx + 1}`).trim();
+            codeColSelect.add(new Option(label, idx));
+            cbmColSelect.add(new Option(label, idx));
+            const upper = label.toUpperCase();
+            if (upper.includes('PRODUCT') || upper.includes('CODE')) guessedCode = idx;
+            if (upper.includes('CBM')) guessedCbm = idx;
+          });
+
+          codeColSelect.value = guessedCode;
+          cbmColSelect.value = guessedCbm;
+          buildDbFromColumns();
+        } catch (err) {
+          alert('Excel ගොනුව කියවීමට නොහැකි විය. කරුණාකර .xlsx, .xls හෝ .csv ගොනුවක් තෝරන්න.');
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    });
+
+    function getSummary() {
+      const lorryCbm = parseFloat(lorryCbmInput.value) || 0;
+      const initialDebit = parseFloat(initialDebitInput.value) || 0;
+      const totalAdded = addedItems.reduce((sum, item) => sum + item.totalCbm, 0);
+      const remainingDebit = initialDebit - totalAdded;
+      const pct = lorryCbm > 0 ? (remainingDebit / lorryCbm) * 100 : 0;
+      return { lorryCbm, initialDebit, totalAdded, remainingDebit, pct };
+    }
+
+    function updateSummaryAndPercentage() {
+      const { lorryCbm, initialDebit, totalAdded, remainingDebit, pct } = getSummary();
+
+      statInitial.textContent = formatClean(initialDebit);
+      statAdded.textContent = formatClean(totalAdded);
+      statRemaining.textContent = formatClean(remainingDebit);
+
+      resultBox.classList.remove('pct-yellow', 'pct-green', 'pct-orange', 'pct-red');
+
+      if (lorryCbm <= 0) {
+        percentDisplay.textContent = '0.00%';
+        return;
+      }
+
+      percentDisplay.textContent = pct.toFixed(2) + '%';
+
+      if (pct >= 85 && pct <= 100) {
+        resultBox.classList.add('pct-yellow');
+      } else if (pct >= 80 && pct < 85) {
+        resultBox.classList.add('pct-green');
+      } else if (pct >= 50 && pct < 80) {
+        resultBox.classList.add('pct-orange');
+      } else if (pct > 100) {
+        resultBox.classList.add('pct-red');
+      }
+    }
+
+    lorryCbmInput.addEventListener('input', updateSummaryAndPercentage);
+    initialDebitInput.addEventListener('input', updateSummaryAndPercentage);
+
+    function validateProductCode() {
+      const code = productCodeInput.value.trim();
+      productCodeInput.classList.remove('code-valid', 'code-invalid');
+
+      if (!code) {
+        unitCbmInput.value = '';
+        return false;
+      }
+
+      if (Object.prototype.hasOwnProperty.call(productCbmDb, code)) {
+        productCodeInput.classList.add('code-valid');
+        unitCbmInput.value = productCbmDb[code];
+        return true;
+      } else {
+        productCodeInput.classList.add('code-invalid');
+        unitCbmInput.value = '';
+        return false;
+      }
+    }
+
+    productCodeInput.addEventListener('input', validateProductCode);
+
+    qtyMinus.addEventListener('click', () => {
+      qtyInput.value = Math.max(1, (parseInt(qtyInput.value, 10) || 1) - 1);
+    });
+    qtyPlus.addEventListener('click', () => {
+      qtyInput.value = (parseInt(qtyInput.value, 10) || 1) + 1;
+    });
+
+    function renderItems() {
+      if (addedItems.length === 0) {
+        itemsTableBody.innerHTML = '<tr><td colspan="6" class="empty-msg">තවම අයිටම් Add කර නැත.</td></tr>';
+        return;
+      }
+      itemsTableBody.innerHTML = addedItems.map((item, idx) => `
+        <tr>
+          <td>${idx + 1}</td>
+          <td><strong>${item.code}</strong></td>
+          <td>
+            <div class="qty-group">
+              <button type="button" class="qty-btn" onclick="changeItemQty(${idx}, -1)">-</button>
+              <input type="number" class="tbl-qty-input" min="1" step="1" value="${item.qty}" onchange="setItemQty(${idx}, this.value)" />
+              <button type="button" class="qty-btn" onclick="changeItemQty(${idx}, 1)">+</button>
+            </div>
+          </td>
+          <td>${item.unitCbmStr}</td>
+          <td><strong>${formatClean(item.totalCbm)}</strong></td>
+          <td><button class="btn btn-danger" onclick="removeItem(${idx})">Delete</button></td>
+        </tr>
+      `).join('');
+    }
+
+    window.changeItemQty = function(idx, delta) {
+      const item = addedItems[idx];
+      if (!item) return;
+      item.qty = Math.max(1, item.qty + delta);
+      item.totalCbm = parseFloat(item.unitCbmStr) * item.qty;
+      renderItems();
+      updateSummaryAndPercentage();
+    };
+
+    window.setItemQty = function(idx, val) {
+      const item = addedItems[idx];
+      if (!item) return;
+      item.qty = Math.max(1, parseInt(val, 10) || 1);
+      item.totalCbm = parseFloat(item.unitCbmStr) * item.qty;
+      renderItems();
+      updateSummaryAndPercentage();
+    };
+
+    window.removeItem = function(idx) {
+      addedItems.splice(idx, 1);
+      renderItems();
+      updateSummaryAndPercentage();
+    };
+
+    addItemBtn.addEventListener('click', () => {
+      if (!validateProductCode()) {
+        productCodeInput.focus();
+        return;
+      }
+      const code = productCodeInput.value.trim();
+      const qty = Math.max(1, parseInt(qtyInput.value, 10) || 1);
+      const unitCbmStr = productCbmDb[code];
+      const totalCbm = parseFloat(unitCbmStr) * qty;
+
+      addedItems.push({ code, qty, unitCbmStr, totalCbm });
+      renderItems();
+      updateSummaryAndPercentage();
+
+      productCodeInput.value = '';
+      qtyInput.value = '1';
+      validateProductCode();
+      productCodeInput.focus();
+    });
+
+    resetBtn.addEventListener('click', () => {
+      lorryCbmInput.value = '';
+      initialDebitInput.value = '';
+      addedItems = [];
+      renderItems();
+      updateSummaryAndPercentage();
+    });
+
+    // Generate & Download a nicely styled PDF (.pdf) file
+    downloadPdfBtn.addEventListener('click', () => {
+      const { jsPDF } = window.jspdf;
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const { lorryCbm, initialDebit, totalAdded, remainingDebit, pct } = getSummary();
+      const now = new Date().toLocaleString();
+      const pctStr = (lorryCbm > 0 ? pct.toFixed(2) : '0.00') + '%';
+
+      let fillRgb = [248, 250, 252];
+      let textRgb = [15, 23, 42];
+      if (lorryCbm > 0) {
+        if (pct >= 85 && pct <= 100) { fillRgb = [254, 240, 138]; textRgb = [113, 63, 18]; }
+        else if (pct >= 80 && pct < 85) { fillRgb = [187, 247, 208]; textRgb = [20, 83, 45]; }
+        else if (pct >= 50 && pct < 80) { fillRgb = [254, 215, 170]; textRgb = [124, 45, 18]; }
+        else if (pct > 100) { fillRgb = [254, 202, 202]; textRgb = [127, 29, 29]; }
+      }
+
+      // Header Banner
+      doc.setFillColor(30, 58, 138);
+      doc.rect(0, 0, 210, 28, 'F');
+      doc.setTextColor(255, 255, 255);
+      doc.setFontSize(17);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Lorry CBM & Debit Report', 14, 17);
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Generated: ${now}`, 196, 17, { align: 'right' });
+
+      // Summary Table
+      doc.autoTable({
+        startY: 36,
+        theme: 'grid',
+        headStyles: { fillColor: [37, 99, 235], textColor: 255 },
+        body: [
+          ['Lorry CBM', formatClean(lorryCbm)],
+          ['Initial Debit CBM', formatClean(initialDebit)],
+          ['Added Products CBM', formatClean(totalAdded)],
+          ['Remaining Debit CBM', formatClean(remainingDebit)],
+          [
+            { content: 'Remaining Debit % of Lorry CBM', styles: { fillColor: fillRgb, textColor: textRgb, fontStyle: 'bold' } },
+            { content: pctStr, styles: { fillColor: fillRgb, textColor: textRgb, fontStyle: 'bold', halign: 'right' } }
+          ]
+        ],
+        columnStyles: {
+          0: { fontStyle: 'bold', cellWidth: 115 },
+          1: { halign: 'right' }
+        }
+      });
+
+      // Items Table
+      const itemsBody = addedItems.length > 0
+        ? addedItems.map((item, idx) => [
+            String(idx + 1),
+            item.code,
+            String(item.qty),
+            item.unitCbmStr,
+            formatClean(item.totalCbm)
+          ])
+        : [['-', 'No items added', '-', '-', '-']];
+
+      doc.setTextColor(30, 58, 138);
+      doc.setFontSize(12);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Added Products', 14, doc.lastAutoTable.finalY + 12);
+
+      doc.autoTable({
+        startY: doc.lastAutoTable.finalY + 16,
+        theme: 'striped',
+        head: [['#', 'Product Code', 'Qty', 'Unit CBM', 'Total CBM']],
+        headStyles: { fillColor: [30, 58, 138], textColor: 255 },
+        body: itemsBody,
+        columnStyles: {
+          0: { halign: 'center', cellWidth: 14 },
+          1: { fontStyle: 'bold' },
+          2: { halign: 'center', cellWidth: 22 },
+          3: { halign: 'right', cellWidth: 38 },
+          4: { halign: 'right', cellWidth: 38 }
+        }
+      });
+
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      doc.save(`Lorry_CBM_Report_${dateStamp}.pdf`);
+    });
+
+    // Open Email app with summary (user can attach the downloaded .pdf file)
+    sendMailBtn.addEventListener('click', () => {
+      const { lorryCbm, initialDebit, totalAdded, remainingDebit, pct } = getSummary();
+      const itemsText = addedItems.length > 0
+        ? addedItems.map((it, i) => `${i + 1}. ${it.code} | Qty: ${it.qty} | Unit CBM: ${it.unitCbmStr} | Total CBM: ${formatClean(it.totalCbm)}`).join('\n')
+        : 'No items added.';
+
+      const subject = encodeURIComponent(`Lorry CBM & Debit Report (${lorryCbm > 0 ? pct.toFixed(2) : '0.00'}%)`);
+      const body = encodeURIComponent(
+`Lorry CBM & Debit Report
+-------------------------
+Lorry CBM: ${formatClean(lorryCbm)}
+Initial Debit: ${formatClean(initialDebit)}
+Added Products CBM: ${formatClean(totalAdded)}
+Remaining Debit: ${formatClean(remainingDebit)}
+Percentage: ${lorryCbm > 0 ? pct.toFixed(2) : '0.00'}%
+
+Added Items:
+${itemsText}
+
+(Note: Please attach the downloaded PDF report if needed.)`
+      );
+      window.location.href = `mailto:?subject=${subject}&body=${body}`;
+    });
+  </script>
+</body>
+</html>
